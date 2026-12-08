@@ -1,0 +1,140 @@
+// Claritas WMS - Prisma Schema
+// Release 1: Weighing capture only (FRD v1.0)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── BRIDGE MASTER (WMS-BR-001) ──────────────────────────────────────────────
+// Names come from master data, not code (WMS-BR-003)
+model Bridge {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique   // e.g. "Weighment One", "Weighment Two"
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  weighingLines WeighingLine[]
+}
+
+// ─── MACHINE SETTINGS (WMS-SC-002, WMS-SC-003) ───────────────────────────────
+// COM port and baud rate per machine; no default values (WMS-SC-004)
+model MachineSettings {
+  id              Int     @id @default(autoincrement())
+  machineName     String  @unique
+
+  // Weighment One serial settings
+  w1ComPort       String?
+  w1BaudRate      Int?
+  w1DataBits      Int?       // pending P-03 — no default
+  w1Parity        String?    // pending P-03 — no default
+  w1StopBits      Float?     // pending P-03 — no default
+  w1OutputFormat  String?    // pending P-03 — no default
+
+  // Weighment Two serial settings
+  w2ComPort       String?
+  w2BaudRate      Int?
+  w2DataBits      Int?
+  w2Parity        String?
+  w2StopBits      Float?
+  w2OutputFormat  String?
+
+  // Camera settings (RK-002) — 2 cameras per machine
+  camera1Address  String?
+  camera1Port     Int?
+  camera2Address  String?
+  camera2Port     Int?
+
+  updatedAt       DateTime @updatedAt
+}
+
+// ─── USERS (WMS-RK-001) ──────────────────────────────────────────────────────
+// Every entry must be traceable to one person
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(OPERATOR)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  weighingEntries WeighingEntry[]
+}
+
+enum UserRole {
+  ADMIN
+  SUPERVISOR
+  OPERATOR
+}
+
+// ─── WEIGHING ENTRY (WMS-WE-001, WMS-WE-002) ─────────────────────────────────
+// One entry = one vehicle visit. Can have 2–10 material lines (WMS-WE-004)
+// A vehicle can be weighed more than once per visit (WMS-WE-005)
+model WeighingEntry {
+  id              Int             @id @default(autoincrement())
+  billNumber      String?         // format pending P-10; stored when assigned
+  vehicleNumber   String
+  transactionType TransactionType
+  direction       Direction       // IN or OUT (shown on screen as Type)
+  vendorOrCustomer String?        // vendor name for purchase, customer for sales
+  eWayBillNo      String?
+  remarks         String?
+
+  // Recorded user and timestamp (WMS-RK-001)
+  userId          Int
+  user            User            @relation(fields: [userId], references: [id])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  // Camera image attachment (WMS-RK-002)
+  cameraImagePath String?
+
+  weighingLines   WeighingLine[]
+}
+
+enum TransactionType {
+  PURCHASE
+  SALES
+  TRANSFER
+}
+
+enum Direction {
+  IN
+  OUT
+}
+
+// ─── WEIGHING LINE (WMS-WE-004, WMS-WE-008) ──────────────────────────────────
+// One row per material per weighing step
+// Gross and Tare stored exactly as captured (WMS-WE-008)
+// Material Weight NOT calculated — pending P-06
+model WeighingLine {
+  id              Int          @id @default(autoincrement())
+  serialNo        Int          // Sno in the grid
+  weighingEntryId Int
+  weighingEntry   WeighingEntry @relation(fields: [weighingEntryId], references: [id])
+
+  materialType    String
+  materialName    String
+
+  bridgeId        Int
+  bridge          Bridge       @relation(fields: [bridgeId], references: [id])
+
+  // Weights (WMS-WE-003: Empty and Load are separate steps)
+  grossWeight     Float?       // captured on loaded lorry
+  tareWeight      Float?       // captured on empty lorry
+  materialWeight  Float?       // NOT calculated by system yet (P-06 pending)
+
+  // Rate columns — HOLD for Release 3 (P-06, P-08)
+  // rate           Float?
+  // rateAdjust     Float?
+  // finalRate      Float?
+  // moisture       Float?
+  // rust           Float?
+
+  createdAt       DateTime     @default(now())
+}
